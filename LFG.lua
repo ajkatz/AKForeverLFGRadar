@@ -97,7 +97,9 @@ end
 -- the dungeon of several activities: the one they all name, the instance when they name its wings
 -- (several wings, or a wing and the whole); nil and true when they name unrelated dungeons
 local function commonDungeon(activityIDs)
-    if type(activityIDs) ~= "table" then
+    -- held back by the client (a listing's activities are secret in a chat lockdown - the saved file of
+    -- 2026-12-14: "bad argument #1 to 'ipairs' (table expected, got secret)", fifteen times): no dungeon
+    if ns.IsSecret(activityIDs) or type(activityIDs) ~= "table" then
         return nil, false
     end
     local common, base
@@ -126,7 +128,7 @@ end
 -- is a listing with these activities for the picked dungeon? any activity of a wing of the pick, or of
 -- the pick itself, or of the pick's own instance listed whole
 function LFG:ListingCovers(dungeon, activityIDs)
-    if not dungeon or type(activityIDs) ~= "table" then
+    if not dungeon or ns.IsSecret(activityIDs) or type(activityIDs) ~= "table" then
         return false
     end
     for _, activityID in ipairs(activityIDs) do
@@ -241,8 +243,22 @@ local function place(person, dungeon)
     return { rank = 8, text = "not placed yet" }, "none"
 end
 
--- a group's proximity: the members' texts counted up, ranked by their average
-local function aggregate(members)
+-- a group's proximity: the members' texts counted up, ranked by their average. A group of more than five is
+-- placed by the members there is a place for - its leader, by the listing, and whoever runs the addon: the
+-- rest get no /who (thirty-nine of them, ten seconds apart), so they do not count as "not placed yet" either.
+local function aggregate(members, big)
+    if big then
+        local placed = {}
+        for _, member in ipairs(members) do
+            if member.source ~= "none" then
+                placed[#placed + 1] = member
+            end
+        end
+        if #placed == 0 then
+            return { rank = 8, text = "not placed yet" }, "none"
+        end
+        members = placed
+    end
     if #members == 1 then
         return members[1].proximity, members[1].source
     end
@@ -338,9 +354,10 @@ local function ownRoles(ownMembers)
     return known > 0 and { counts = counts, known = known, source = "listing" } or nil
 end
 
--- the roles your group is short of ({ tank = true, ... }), or nil: full, a raid, or no roles known
-local function wantedRoles(ownMembers)
-    if LFG:GroupFull() then
+-- the roles your group is short of ({ tank = true, ... }), or nil: full, a raid (yours, or the pick: one
+-- tank, one healer and three dps is a five-man's measure), or no roles known
+local function wantedRoles(ownMembers, dungeon)
+    if LFG:GroupFull() or (dungeon and dungeon.raid) then
         return nil
     end
     local own = ownRoles(ownMembers)
@@ -367,6 +384,18 @@ local function fillsWanted(entry, wanted)
         end
     end
     return false
+end
+
+-- a listing's size after the leader's name: "" alone, " +2" for a group, " 12/40" for a raid whose size the
+-- finder gives
+function LFG.SizeText(entry)
+    if entry.members <= 1 then
+        return ""
+    end
+    if entry.capacity then
+        return " " .. entry.members .. "/" .. entry.capacity
+    end
+    return " +" .. (entry.members - 1)
 end
 
 function LFG:Build(reason)
@@ -411,8 +440,11 @@ function LFG:Build(reason)
                             roles = roles, role = leader.role, dungeon = theirs,
                             playstyle = playstyleWord(plain(info.generalPlaystyle)),
                         }
+                        -- more than a party: counted rather than drawn member by member, and no /who for the rest
+                        entry.big = entry.members > PARTY_SIZE
+                        entry.capacity = theirs.raid and theirs.size or nil
                         if #members > 0 then
-                            entry.proximity, entry.source = aggregate(members)
+                            entry.proximity, entry.source = aggregate(members, entry.big)
                         else
                             entry.proximity, entry.source = { rank = 8, text = "not placed yet" }, "none"
                         end
@@ -423,7 +455,7 @@ function LFG:Build(reason)
         end
     end
     -- the roles your group is short of come first (T/D/D/D: healers on top; H/D/D/D: tanks), then proximity
-    local wanted = wantedRoles(ownMembers)
+    local wanted = wantedRoles(ownMembers, dungeon)
     for _, entry in ipairs(listed) do
         entry.fills = fillsWanted(entry, wanted)
     end
@@ -446,11 +478,12 @@ function LFG:Build(reason)
     self.listed = listed
     self.stats.builds = self.stats.builds + 1
     self.stats.lastBuild = reason
-    -- the members nobody has placed: a /who each, in the list's order, when a key press or a click allows
+    -- the members nobody has placed: a /who each, in the list's order, when a key press or a click allows -
+    -- for a group of up to five; a bigger one is placed by its leader (the listing names the leader's area)
     if ns.Lookup then
         local unplaced, seen = {}, {}
         for _, entry in ipairs(listed) do
-            for _, member in ipairs(entry.people or {}) do
+            for _, member in ipairs(entry.big and {} or entry.people or {}) do
                 if member.source == "none" and member.name and not seen[member.name] then
                     seen[member.name] = true
                     unplaced[#unplaced + 1] = member.name
@@ -494,8 +527,13 @@ local function pickFromBrowse()
     end
     local dropdown = browse.ActivityDropdown
     local selected = type(dropdown) == "table" and dropdown.selectedValues or nil
-    if type(selected) ~= "table" then
+    if ns.IsSecret(selected) or type(selected) ~= "table" then
         return
+    end
+    for _, id in ipairs(selected) do
+        if ns.IsSecret(id) then
+            return
+        end
     end
     local signature = table.concat(selected, ",")
     if signature == LFG.lastBrowseSelection then
@@ -707,7 +745,7 @@ ns:Listen("DUNGEONS_CHANGED", function()
     buildSoon("dungeons")
 end)
 
-ns:RegisterCommand("lfg", "the people listed in the group finder for the picked dungeon, sorted by proximity and role", function()
+ns:RegisterCommand("lfg", "the people listed in the group finder for the picked dungeon or raid, sorted by proximity and role", function()
     local listed = LFG:Build("command")
     local dungeon = ns.Dungeons:Picked()
     if #listed == 0 then
@@ -717,7 +755,7 @@ ns:RegisterCommand("lfg", "the people listed in the group finder for the picked 
     end
     ns:Print(#listed .. " listed" .. (dungeon and (" for " .. dungeon.name) or "") .. ", nearest first:")
     for _, entry in ipairs(listed) do
-        print(string.format("   %s%s%s%s %s - %s%s", entry.name, entry.level and (" " .. entry.level) or "", entry.members > 1 and (" +" .. (entry.members - 1)) or "",
+        print(string.format("   %s%s%s%s %s - %s%s", entry.name, entry.level and (" " .. entry.level) or "", ns.LFG.SizeText(entry),
             entry.playstyle and (" " .. string.lower(entry.playstyle)) or "", entry.role and string.lower(entry.role) or "any role", entry.proximity.text,
             entry.source == "addon" and " (addon)" or entry.source == "none" and "" or (" (" .. entry.source .. ")")))
     end

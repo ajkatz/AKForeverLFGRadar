@@ -570,7 +570,7 @@ end)
 
 scenario("the dungeon list follows the group finder: its activities name every instance of this realm, Forever's own included, with level range and size; the map's pin gives such a door; the table's tags and seeds merge in; the journal adds names when the client has one", function()
     local ns = start({ pins = { ["Dun Morogh"] = { { name = "Hall of Thanes", x = 0.3, y = 0.4 } }, ["Westfall"] = { { name = "The Deadmines", x = 0.43, y = 0.72 } } } })
-    check(ns.Dungeons.discovered.finder == 11, "the finder's dungeon activities were read, its two raids left out: " .. tostring(ns.Dungeons.discovered.finder))
+    check(ns.Dungeons.discovered.finder == 13, "every activity of the finder was read, its two raids too: " .. tostring(ns.Dungeons.discovered.finder))
     -- wings: the Monastery's four under the Monastery, each with its own range, tag and activity; the Spires likewise
     local monastery = ns.Dungeons:Get("189")
     check(monastery and monastery.name == "Scarlet Monastery" and #monastery.activities == 4, "the instance stands for all four wings: " .. tostring(monastery and #monastery.activities))
@@ -586,6 +586,11 @@ scenario("the dungeon list follows the group finder: its activities name every i
     equal(ns.Dungeons:Find("ubrs").name, "Upper Blackrock Spire"); equal(ns.Dungeons:Find("lower blackrock").parentKey, "229")
     equal(ns.Dungeons:ShortName(ns.Dungeons:Find("ubrs")), "Upper Blackrock Spire", "a wing named otherwise stays whole")
     equal(ns.Dungeons:Get("229").name, "Blackrock Spire", "the Spires' instance keeps the table's name")
+    -- the upper Spire is sized for ten: a raid for a wing, the Spire itself still a dungeon with both activities
+    local spire, upper, lowerSpire = ns.Dungeons:Get("229"), ns.Dungeons:Find("ubrs"), ns.Dungeons:Find("lbrs")
+    check(upper.raid == true and upper.size == 10, "the upper Spire: a ten-man"); equal(ns.Dungeons:SizeWord(upper), "10-man")
+    check(not lowerSpire.raid and not spire.raid, "the lower Spire and the Spire itself: dungeons"); equal(ns.Dungeons:SizeWord(spire), "")
+    equal(#spire.activities, 2, "a search for the Spire asks for both halves"); equal(upper.activities[1], 1009)
     equal(ns.Dungeons:Get("36").name, "Deadmines", "one activity under another spelling: the instance itself, the finder's way")
     equal(ns.Dungeons:Get("36").tag, "DM")
     equal(ns.Dungeons:Entrance(cathedral).zoneName, "Tirisfal Glades", "a wing's door is its instance's")
@@ -601,25 +606,36 @@ scenario("the dungeon list follows the group finder: its activities name every i
     local alcaz = ns.Dungeons:Get("3003")
     check(alcaz and alcaz.tag == "AP" and alcaz.levels == "48-53" and alcaz.zone == "Dustwallow Marsh", "'Alcaz Prison' is the table's 'Alcaz Island Prison', tagged the finder's way: " .. tostring(alcaz and alcaz.tag))
     check(ns.Dungeons:Find("alcaz") == alcaz, "and still found by a part of its name")
-    check(not ns.Dungeons:Find("karazhan"), "a raid is not on the list, however new")
-    check(not ns.Dungeons:Get("409"), "nor an old one: Molten Core is gone")
+    -- raids are on the list: the finder's own, by its instance id, size and short name, merged with the table's zone and door
+    local crypts, core = ns.Dungeons:Find("karazhan"), ns.Dungeons:Get("409")
+    check(crypts and crypts.raid == true and crypts.size == 10 and crypts.tag == "KC" and crypts.id == 3002, "a new raid, as the finder names it")
+    check(core and core.raid == true and core.size == 40 and core.tag == "MC" and core.zone == "Burning Steppes", "Molten Core: the finder's size, the table's zone")
+    equal(core.activities[1], 1101, "its activity, kept for the search"); equal(core.categoryID, 114, "in the finder's raid category")
+    equal(ns.Dungeons:SizeWord(core), "40-man")
+    check(ns.Dungeons:Get("249") and ns.Dungeons:Get("249").raid, "a raid the finder does not list here is known by heart: Onyxia's Lair")
     local deadmines = ns.Dungeons:Get("36")
     equal(deadmines.levels, "15-22", "the finder's suggestion replaces the table's range"); equal(deadmines.activities[1], 1001, "the finder's activity, kept for the search")
     -- sorted by level, lowest first (a wing takes its instance's place); the finder's colours against your level (22)
-    local previousLow, previousHigh = 0, 0
+    -- the dungeons, then the raids - each by level
+    local previousLow, previousHigh, raidsBegun = 0, 0, false
     for _, dungeon in ipairs(ns.Dungeons.list) do
         if not dungeon.parentKey then
             local low, high = ns.Dungeons:ParseLevels(dungeon.levels)
             check(low, "every instance has a level range now: " .. dungeon.name)
+            if dungeon.raid and not raidsBegun then
+                raidsBegun, previousLow, previousHigh = true, 0, 0
+            end
+            check(raidsBegun == (dungeon.raid == true), "no dungeon after the first raid: " .. dungeon.name)
             check(low > previousLow or (low == previousLow and high >= previousHigh), "sorted by level: " .. dungeon.name .. " after " .. previousLow .. "-" .. previousHigh)
             previousLow, previousHigh = low, high
         end
     end
+    check(raidsBegun and ns.Dungeons.list[#ns.Dungeons.list].raid, "the raids close the list")
     equal(ns.Dungeons:LevelColor(deadmines), "|cffffffff", "15-22 at level 22: plain")
     equal(ns.Dungeons:LevelColor(thanes), "|cff808080", "13-18 at level 22: trivial, grey")
     equal(ns.Dungeons:LevelColor(ns.Dungeons:Get("230")), "|cffff2020", "Blackrock Depths at level 22: difficult, red")
     Mock.slash("list")
-    check(printed("Hall of Thanes") and not printed("Karazhan Crypts"), "the list names the dungeons and no raid")
+    check(printed("Hall of Thanes") and printed("Karazhan Crypts|r (kc) 60 10-man"), "the list names the dungeons and the raids, a raid with its size")
     check(printed("named by the group finder"))
     check(printed("|cff808080The Hall of Thanes"), "coloured in the printed list too")
     -- the picker shows the same list, in the same order and colours
@@ -629,6 +645,9 @@ scenario("the dungeon list follows the group finder: its activities name every i
     check(#pickerRows >= #ns.Dungeons.list, "a row for every instance")
     check(pickerRows[1].text:GetText():find(ns.Dungeons.list[1].name, 1, true), "the lowest range first: " .. tostring(pickerRows[1].text:GetText()))
     check(pickerRows[1].text:GetText():find("|cff808080", 1, true), "greyed for a level-22 character")
+    local coreRow
+    for _, row in ipairs(pickerRows) do if row.dungeon and row.dungeon.key == "409" then coreRow = row end end
+    check(coreRow and coreRow:IsShown() and coreRow.text:GetText():find("mc 60 40-man", 1, true), "a raid in the picker, with its size: " .. tostring(coreRow and coreRow.text:GetText()))
     Mock.click(AKForeverLFGRadarPick)
     -- the door from the map's pin, found on whatever zone carries it
     Mock.slash("thanes")
@@ -713,7 +732,12 @@ scenario("the dungeon list follows the group finder: its activities name every i
     local batol = ns.Dungeons:Find("batol")
     check(batol and batol.journalID == 9003 and not batol.id, "a journal instance the finder does not list: by name, until the finder or a walk-in gives its id")
     equal(ns.Dungeons:Find("thanes").journalID, 9002, "the same instance from both sources is one entry")
-    equal(ns.Dungeons.list[#ns.Dungeons.list].name, "Grim Batol", "no level range known: last on the list")
+    equal(ns.Dungeons:Get("409").journalID, 9001, "the journal's raids are asked for too")
+    local lastDungeon
+    for _, dungeon in ipairs(ns.Dungeons.list) do
+        if not dungeon.raid and not dungeon.parentKey then lastDungeon = dungeon end
+    end
+    equal(lastDungeon.name, "Grim Batol", "no level range known: the last of the dungeons, before the raids")
     G.EJ_GetNumTiers, G.EJ_SelectTier, G.EJ_GetInstanceByIndex = nil, nil, nil
 end)
 
@@ -791,6 +815,92 @@ scenario("your own group: with the finder's window closed no /who at all, in a p
     equal(Mock.whoQueries[1], 'n-"Mathias"')
     Mock.closeLFG()
 
+    _G.GetNumGroupMembers, _G.IsInRaid, _G.UnitGroupRolesAssigned = nil, nil, nil
+end)
+
+scenario("raids: picked like a dungeon and searched in the finder's raid category; the pick follows your own raid listing and the Browse tab's filter; a raid's listings come to the panel - a group of more than five with its size against the raid's, its roles counted, placed by its leader, and no /who for the rest of it; a group of up to five still gets its /who; inside the raid reads inside; no five-man role sort; a listing whose activities the client holds back is passed over", function()
+    local ns = start({ level = 60 })
+    Mock.slash("show")
+    Mock.slash("mc")
+    equal(ns.Dungeons:Picked().key, "409", "'/dr mc' picks Molten Core")
+    local search = Mock.lfgSearches[#Mock.lfgSearches]
+    check(search and search.categoryID == 114 and search.activityIDs[1] == 1101, "a search of ours, in the raid category, for its activity")
+    Mock.moveTo("Westfall", 0.5, 0.5)
+    Mock.advance(4)
+    -- a party of two without a healer: a five-man would put the healers on top - a raid does not
+    local size, roles = 2, { player = "TANK", party1 = "DAMAGER" }
+    _G.GetNumGroupMembers = function() return size end
+    _G.IsInRaid = function() return false end
+    _G.UnitGroupRolesAssigned = function(unit) return roles[unit] or "NONE" end
+    local rank = {}
+    for index = 1, 11 do
+        rank[index] = { name = "Raider" .. index, level = 60, class = "MAGE", roles = index <= 1 and "T" or (index <= 3 and "H" or "D") }
+    end
+    Mock.lfgResults({
+        { id = 1, leader = "Nefarian", activity = 1101, roles = "T", class = "WARRIOR", level = 60, area = "Burning Steppes", playstyle = 3, members = rank },
+        { id = 2, leader = "Majordomo", activity = 1101, roles = "H", class = "PRIEST", level = 60, area = "The Barrens" },
+        { id = 3, leader = "Garr", activity = 1101, roles = "D", class = "ROGUE", level = 60, area = "Burning Steppes",
+            members = { { name = "Geddon", level = 60, class = "MAGE", roles = "D" } } },
+        { id = 4, leader = "Edwin", activity = 1001, roles = "T", class = "WARRIOR", level = 21, area = "Westfall" },
+        { id = 5, leader = "Hidden", activity = 1101, secretActivities = true, roles = "D", class = "ROGUE", level = 60, area = "Burning Steppes" },
+    })
+    Mock.advance(0.5)
+    equal(#ns.LFG.listed, 3, "the raid's three listings: not the Deadmines', not the one held back")
+    local raid, pair, solo
+    for _, entry in ipairs(ns.LFG.listed) do
+        if entry.name == "Nefarian" then raid = entry elseif entry.name == "Garr" then pair = entry elseif entry.name == "Majordomo" then solo = entry end
+    end
+    check(raid and pair and solo, "all three by name")
+    equal(raid.members, 12); equal(raid.capacity, 40); check(raid.big, "more than a party")
+    equal(raid.proximity.text, "in Burning Steppes", "placed by its leader: the eleven nobody asked about do not count against it")
+    equal(raid.source, "listing")
+    check(not pair.big and pair.proximity.text:find("not placed yet", 1, true), "a group of two is placed member by member, as ever: " .. pair.proximity.text)
+    check(not raid.fills and not pair.fills and not solo.fills, "no five-man's role sort on a raid")
+    local order = {}
+    for index, entry in ipairs(ns.LFG.listed) do order[index] = entry.name .. " " .. entry.proximity.rank end
+    check(ns.LFG.listed[1] == raid, "nearest first - the raid in the door's zone on top: " .. table.concat(order, ", "))
+    -- the /who: the pair's second member only - none of the raid's eleven
+    local queue = ns.Lookup:Describe().queue
+    equal(#queue, 1, "one name waits for a /who: " .. table.concat(queue, ", ")); equal(queue[1], "Geddon")
+    -- the panel: the raid's size against the raid's own, its roles counted
+    local rows, raidRow, pairRow = ns.Panel.listedRows
+    for _, row in ipairs(rows) do
+        if row.listed == raid then raidRow = row elseif row.listed == pair then pairRow = row end
+    end
+    check(ns.Panel.listedHeaders[1]:GetText():find("Groups listed in the group finder - 2", 1, true), tostring(ns.Panel.listedHeaders[1]:GetText()))
+    check(raidRow and raidRow.name:GetText():find("12/40|r  |cff999999Serious|r", 1, true), "twelve of forty, then the playstyle: " .. tostring(raidRow and raidRow.name:GetText()))
+    local detail = raidRow.detail:GetText()
+    check(select(2, string.gsub(detail, "|A:", "")) == 3, "three symbols, not twelve: " .. detail)
+    check(detail:find("2|A:groupfinder-icon-role-micro-tank:0:0|a 2|A:groupfinder-icon-role-micro-heal:0:0|a 8|A:groupfinder-icon-role-micro-dps:0:0|a", 1, true), "each role counted, tanks first: " .. detail)
+    check(raidRow.where:GetText():find("in Burning Steppes", 1, true), tostring(raidRow.where:GetText()))
+    check(pairRow.name:GetText():find("2/40", 1, true), "a small group for a raid: its size against the raid's too: " .. pairRow.name:GetText())
+    check(select(2, string.gsub(pairRow.detail:GetText(), "|A:", "")) == 2, "and a symbol per member while it is a party: " .. pairRow.detail:GetText())
+    raidRow.__scripts.OnEnter(raidRow)
+    local lines = table.concat(GameTooltip.__lines, " | ")
+    check(lines:find("Nefarian", 1, true) and not lines:find("Raider7", 1, true) and lines:find("11 more, not looked up", 1, true), "the tooltip names the placed and counts the rest: " .. lines)
+    check(lines:find("for Molten Core, a group of 12 - Serious", 1, true), lines)
+    Mock.slash("lfg")
+    check(printed("3 listed for Molten Core"), "the command lists them")
+    check(printed("Nefarian 60 12/40 serious"), "a raid with its size against the raid's")
+    -- the pick follows your own raid listing, and the Browse tab's filter
+    Mock.slash("deadmines")
+    Mock.listSelf(1301, 2)
+    equal(ns.Dungeons:Picked().key, "3002", "listed yourself for the Crypts: the Crypts are the pick")
+    Mock.listSelf(nil)
+    Mock.openLFG({ 1101 })
+    Mock.advance(1.5)
+    equal(ns.Dungeons:Picked().key, "409", "the Browse filter on Molten Core: the pick follows")
+    Mock.openLFG({ 1009 })
+    Mock.advance(1.5)
+    equal(ns.Dungeons:Picked().name, "Upper Blackrock Spire", "and on the upper Spire")
+    Mock.closeLFG()
+    Mock.advance(1.5)
+    -- inside
+    Mock.slash("mc")
+    Mock.enterInstance(409, "Molten Core")
+    Mock.advance(3)
+    equal(ns.Position:Mine().text, "inside", "inside the raid: inside")
+    equal(#Mock.errors, 0, "nothing raised, the held-back listing included")
     _G.GetNumGroupMembers, _G.IsInRaid, _G.UnitGroupRolesAssigned = nil, nil, nil
 end)
 

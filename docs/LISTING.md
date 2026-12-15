@@ -20,7 +20,8 @@ its door: **inside**, **at the entrance**, **1,240 yd**, **in Westfall** when th
   and groups - comes to the panel with roles, level, class, playstyle and proximity, a group's members counted up,
   sorted nearest first and tank before healer before dps. The panel appears beside the finder window and
   closes with it. The dungeon list is the finder's own, Forever's instances included, an instance's wings
-  (SM GY, SM Cath, LBRS...) as options of their own.
+  (SM GY, SM Cath, LBRS...) as options of their own. Raids are on it too, after the dungeons, each with its
+  size; a raid group shows its size against the raid's (12/40) and its roles counted.
 - **The rest of a group placed by a /who.** A listing names the area of its leader only; for every other
   member nobody has placed, one /who by name rides on your next key press (ten seconds apart), its answer
   read quietly from the chat - nothing printed, the finder left shut.

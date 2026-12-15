@@ -1,5 +1,21 @@
 # AKForeverLFGRadar
 
+## 0.1.3
+
+- **Raids work.** They were left off the list on purpose, and with them went every raid listing in the
+  finder: filter the finder to Molten Core, or list yourself for it, and the radar had nothing to say. Raids
+  are on the list now, after the dungeons, each with its size. A group of more than five shows its size
+  against the raid's (12/40) and its roles counted (2 tanks, 2 healers, 8 dps) rather than a symbol per
+  member; it is placed by its leader and anyone in it running the addon. The /who that places the rest of a
+  group still goes out for groups of up to five only - thirty-nine questions for one raid would take minutes.
+  *New in this release and not yet checked in the game.*
+- **Fixed: Blackrock Spire had no Lower / Upper options and could not be searched from the panel.** The
+  finder sizes the upper Spire for ten, which made the whole Spire count as a raid and dropped both halves.
+  Now the Spire is a dungeon with two wings again, the upper one marked 10-man.
+- **Fixed: an error while the client holds a listing's activities back** ("bad argument #1 to 'ipairs'
+  (table expected, got secret)"). Such a listing is passed over until the client gives it again.
+- No missing-role sort (one tank, one healer, three dps) while a raid is picked: that is a five-man's measure.
+
 ## 0.1.2
 
 - **Fixed: "Interface action failed because of an AddOn" on Refresh.** A click on Refresh sent the group

@@ -3,10 +3,12 @@
 -- THE LIST comes from the game itself. The group finder's activity table names every dungeon of this realm
 -- - Forever's own included - with the instance's map id, its level range and its size
 -- (C_LFGList.GetAvailableActivities / GetActivityInfoTable); where the client has a dungeon journal
--- (EJ_GetInstanceByIndex) its instances are added by name. RAIDS ARE LEFT OUT (the user, 2026-10-16: "lets
--- get rid of raid options in the list"): the radar is for five-man groups; a raid is anything the finder
--- sizes above five, or the table marks so. The table below is what the old world knows by
--- heart: a short tag to type, the zone of the door, and a SEED for the door - the mine mouth, the cave, the
+-- (EJ_GetInstanceByIndex) its instances are added by name. RAIDS ARE ON THE LIST, after the dungeons (the
+-- user, 2026-12-14: "LFG radar doesn't work for raids"; they were left out from 2026-10-16, "lets get rid of
+-- raid options in the list", and with them went every raid listing in the finder - and the whole of
+-- Blackrock Spire, whose upper half the finder sizes for ten). A raid is anything the finder sizes above
+-- five, or the table marks so; an instance with wings is one only when every wing is. The table below is
+-- what the old world knows by heart: a short tag to type, the zone of the door, and a SEED for the door - the mine mouth, the cave, the
 -- gate as players know them, to about a percent of the zone map, a hundred yards give or take. It is merged
 -- into what the game lists; it never replaces it.
 --
@@ -178,6 +180,9 @@ function Dungeons:Sort()
         local pa = a.parentKey and BY_KEY[a.parentKey] or a
         local pb = b.parentKey and BY_KEY[b.parentKey] or b
         if pa ~= pb then
+            if (pa.raid == true) ~= (pb.raid == true) then
+                return pb.raid == true -- the dungeons, then the raids
+            end
             local before, decided = levelsBefore(pa, pb)
             if decided then
                 return before
@@ -284,14 +289,17 @@ local function registerWing(primary, given)
     if not entry then
         local tag = (type(given.short) == "string" and given.short ~= "" and not BY_TAG[given.short]) and given.short or wingTag(primary, given.name)
         entry = { key = key, id = given.id, parentKey = primary.key, name = given.name, levels = given.levels, categoryID = given.categoryID,
-            tag = tag, order = #DUNGEONS + 1, activities = {} }
+            raid = given.raid, size = given.size, tag = tag, order = #DUNGEONS + 1, activities = {} }
         DUNGEONS[#DUNGEONS + 1] = entry
         BY_KEY[key] = entry
         BY_TAG[entry.tag] = entry
         primary.wings = primary.wings or {}
         table.insert(primary.wings, entry)
-    elseif given.levels and given.levels ~= "" then
-        entry.levels = given.levels
+    else
+        if given.levels and given.levels ~= "" then
+            entry.levels = given.levels
+        end
+        entry.raid, entry.size = given.raid, given.size or entry.size
     end
     if not BY_NAME[lower(given.name)] then
         BY_NAME[lower(given.name)] = entry
@@ -302,9 +310,6 @@ end
 -- one entry per instance: the same instance from another source fills what is missing; the game's own word
 -- (authoritative: the finder) replaces the table's name and level range
 local function register(given, authoritative)
-    if given.raid then
-        return nil -- raids are not on the list
-    end
     local key = given.id and tostring(given.id) or given.name
     local entry = BY_KEY[key] or (given.name and BY_NAME[lower(given.name)]) or nil
     if not entry and given.name then
@@ -322,13 +327,16 @@ local function register(given, authoritative)
         end
     end
     if authoritative then
-        for _, field in ipairs({ "name", "levels" }) do
+        for _, field in ipairs({ "name", "levels", "size" }) do
             if given[field] ~= nil and given[field] ~= "" then
                 entry[field] = given[field]
             end
         end
+        if given.size ~= nil then
+            entry.raid = given.raid -- the finder's sizes say what is a raid on this realm, whatever the table thought
+        end
     end
-    for _, field in ipairs({ "name", "zone", "x", "y", "levels", "raid", "categoryID", "journalID" }) do
+    for _, field in ipairs({ "name", "zone", "x", "y", "levels", "raid", "size", "categoryID", "journalID" }) do
         if entry[field] == nil and given[field] ~= nil then
             entry[field] = given[field]
         end
@@ -387,6 +395,14 @@ function Dungeons:ParseLevels(levels)
     return parseLevels(levels)
 end
 
+-- a raid's size in words: "40-man", "raid" when the finder gave none, "" for a dungeon
+function Dungeons:SizeWord(dungeon)
+    if not dungeon or not dungeon.raid then
+        return ""
+    end
+    return type(dungeon.size) == "number" and (dungeon.size .. "-man") or "raid"
+end
+
 ------------------------------------------------------------------------
 -- Discovery: the finder's activities, then the journal
 ------------------------------------------------------------------------
@@ -435,7 +451,8 @@ function Dungeons:Discover(reason)
                         end
                         table.insert(byMap[mapID], { activityID = activityID, name = fullName, short = (type(shortName) == "string" and shortName ~= "") and shortName or nil,
                             low = low, high = high, levels = low and (high > low and (low .. "-" .. high) or tostring(low)) or nil,
-                            raid = (type(players) == "number" and players > 5) or nil, categoryID = categoryID })
+                            raid = (type(players) == "number" and players > 5) or nil, size = (type(players) == "number" and players > 0) and players or nil,
+                            categoryID = categoryID })
                     end
                 end
             end
@@ -450,13 +467,18 @@ function Dungeons:Discover(reason)
         end
         for _, mapID in ipairs(mapOrder) do
             local activities = byMap[mapID]
-            local names, distinct, raid, low, high = {}, {}, nil, nil, nil
+            -- a raid when every activity is one: the Spire, whose upper half alone is sized for ten, is a
+            -- dungeon with a raid for a wing
+            local names, distinct, raid, size, low, high = {}, {}, true, nil, nil, nil
             for _, activity in ipairs(activities) do
                 if not names[lower(activity.name)] then
                     names[lower(activity.name)] = true
                     distinct[#distinct + 1] = activity.name
                 end
-                raid = raid or activity.raid
+                raid = raid and activity.raid == true
+                if activity.size and (not size or activity.size > size) then
+                    size = activity.size
+                end
                 if activity.low and (not low or activity.low < low) then
                     low = activity.low
                 end
@@ -466,26 +488,23 @@ function Dungeons:Discover(reason)
             end
             if #distinct <= 1 then
                 local first = activities[1]
-                local entry = register({ id = mapID, name = first.name, short = first.short, levels = first.levels, raid = raid, categoryID = first.categoryID }, true)
-                if entry then
-                    for _, activity in ipairs(activities) do
-                        note(entry, activity.activityID)
-                        BY_ACTIVITY[activity.activityID] = entry
-                        fromFinder = fromFinder + 1
-                    end
+                local entry = register({ id = mapID, name = first.name, short = first.short, levels = first.levels, raid = raid or nil, size = size, categoryID = first.categoryID }, true)
+                for _, activity in ipairs(activities) do
+                    note(entry, activity.activityID)
+                    BY_ACTIVITY[activity.activityID] = entry
+                    fromFinder = fromFinder + 1
                 end
-            elseif not raid then
+            else
                 local known = BY_KEY[tostring(mapID)]
                 local span = low and (high > low and (low .. "-" .. high) or tostring(low)) or nil
-                local primary = register({ id = mapID, name = stemOf(distinct, known and known.name), levels = span, categoryID = activities[1].categoryID }, true)
-                if primary then
-                    for _, activity in ipairs(activities) do
-                        local wing = registerWing(primary, { id = mapID, name = activity.name, short = activity.short, levels = activity.levels, categoryID = activity.categoryID })
-                        note(wing, activity.activityID)
-                        note(primary, activity.activityID) -- the instance itself stands for every wing
-                        BY_ACTIVITY[activity.activityID] = wing
-                        fromFinder = fromFinder + 1
-                    end
+                local primary = register({ id = mapID, name = stemOf(distinct, known and known.name), levels = span, raid = raid or nil, size = size, categoryID = activities[1].categoryID }, true)
+                for _, activity in ipairs(activities) do
+                    local wing = registerWing(primary, { id = mapID, name = activity.name, short = activity.short, levels = activity.levels, raid = activity.raid, size = activity.size,
+                        categoryID = activity.categoryID })
+                    note(wing, activity.activityID)
+                    note(primary, activity.activityID) -- the instance itself stands for every wing
+                    BY_ACTIVITY[activity.activityID] = wing
+                    fromFinder = fromFinder + 1
                 end
             end
         end
@@ -495,14 +514,16 @@ function Dungeons:Discover(reason)
         local tiers = ns.Readable(EJ_GetNumTiers)
         for tier = 1, (tiers and type(tiers[1]) == "number" and tiers[1]) or 1 do
             pcall(EJ_SelectTier, tier)
-            for index = 1, 60 do -- dungeons only: the journal's raids are not asked for
-                local found = ns.Readable(EJ_GetInstanceByIndex, index, false)
-                local journalID, name = found and found[1], found and found[2]
-                if type(journalID) ~= "number" then
-                    break
-                end
-                if type(name) == "string" and name ~= "" and register({ name = name, journalID = journalID }) then
-                    fromJournal = fromJournal + 1
+            for _, isRaid in ipairs({ false, true }) do -- the journal's dungeons, then its raids
+                for index = 1, 60 do
+                    local found = ns.Readable(EJ_GetInstanceByIndex, index, isRaid)
+                    local journalID, name = found and found[1], found and found[2]
+                    if type(journalID) ~= "number" then
+                        break
+                    end
+                    if type(name) == "string" and name ~= "" and register({ name = name, journalID = journalID, raid = isRaid or nil }) then
+                        fromJournal = fromJournal + 1
+                    end
                 end
             end
         end
@@ -839,13 +860,13 @@ ns.fallbackCommand = function(text)
     return false
 end
 
-ns:RegisterCommand("list", "every dungeon with its tag, and how many are heading there", function()
+ns:RegisterCommand("list", "every dungeon and raid with its tag, and how many are heading there", function()
     local counts = ns.Net and ns.Net:CountsByDungeon() or {}
     local picked = Dungeons:Picked()
     for _, dungeon in ipairs(DUNGEONS) do
         local count = counts[dungeon.key] or 0
         print(string.format("   %s%s%s%s|r (%s)%s%s%s", dungeon == picked and "> " or "  ", dungeon.parentKey and "   " or "", Dungeons:LevelColor(dungeon), Dungeons:ShortName(dungeon), string.lower(dungeon.tag),
-            dungeon.levels and (" " .. dungeon.levels) or "", dungeon.raid and " raid" or "", count > 0 and (" - " .. count .. " heading there") or ""))
+            dungeon.levels and (" " .. dungeon.levels) or "", Dungeons:SizeWord(dungeon) ~= "" and (" " .. Dungeons:SizeWord(dungeon)) or "", count > 0 and (" - " .. count .. " heading there") or ""))
     end
     ns:Print(#DUNGEONS .. " instances: " .. Dungeons.discovered.finder .. " named by the group finder, " .. Dungeons.discovered.journal .. " by the journal, the rest known by heart.")
 end)

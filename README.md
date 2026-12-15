@@ -60,8 +60,12 @@ into it:
   closed, for the picked dungeon. The finder's own refresh button is never clicked (clicked from an addon,
   its search is blocked by the client), and Blizzard's own list is never re-ordered.
 - **The dungeon list is the finder's.** Its activity table names every instance of this realm - Forever's own
-  included - by the instance's map id, with the finder's own suggested level range and size. Raids are left
-  out: the radar is for five-man groups. An instance the finder lists in wings - the Monastery's four, Dire
+  included - by the instance's map id, with the finder's own suggested level range and size. Raids are on
+  it too, after the dungeons, each with its size (`mc 60 40-man`): pick one, list for one or filter the
+  finder to one and its listings come to the panel like a dungeon's. A group of more than five shows its size
+  against the raid's (`12/40`) and its roles counted instead of a symbol per member; it is placed by its
+  leader and by whoever runs the addon, and no /who goes out for the rest of it (that is for groups of up to
+  five). An instance the finder lists in wings - the Monastery's four, Dire
   Maul's three, Stratholme's two, the two Spires: one map id under several names - has each wing as an
   option of its own under the instance, with its own range, named by its own part ("Graveyard") and tagged
   with the finder's short name (`sm gy`); the instance itself spans them and stands for all of them, so a

@@ -38,9 +38,24 @@ local function roleIcon(role)
     return "|A:" .. atlas .. ":0:0|a"
 end
 
--- a group: one symbol per member in the slot they fill, tanks first; a person alone: the roles they offer
+-- a group: one symbol per member in the slot they fill, tanks first; a person alone: the roles they offer;
+-- more than a party (a raid filling up): each role counted - forty symbols do not fit a line
+local ROLE_SLOTS = { "TANK", "HEALER", "DAMAGER", "NONE" }
 local function roleText(entry)
     local parts = {}
+    if entry.big then
+        local counts = {}
+        for _, role in ipairs(entry.composition or {}) do
+            local slot = ROLE_ATLAS[role] and role or "NONE"
+            counts[slot] = (counts[slot] or 0) + 1
+        end
+        for _, slot in ipairs(ROLE_SLOTS) do
+            if counts[slot] then
+                parts[#parts + 1] = counts[slot] .. roleIcon(slot)
+            end
+        end
+        return table.concat(parts, " ")
+    end
     if entry.members > 1 then
         for _, role in ipairs(entry.composition or {}) do
             parts[#parts + 1] = roleIcon(role)
@@ -134,9 +149,17 @@ local function showPersonTooltip(row)
         GameTooltip:AddLine("Listed in the group finder for " .. (entry.dungeon and entry.dungeon.name or "?") .. (entry.members > 1 and (", a group of " .. entry.members) or "")
             .. (entry.playstyle and (" - " .. entry.playstyle) or ""), 1, 0.82, 0, true)
         local sources = { addon = "runs the addon: measured", listing = "the listing names the area", who = "a /who of ours found them", none = "no area named yet - a /who goes out on your next key press" }
+        local others = 0
         for _, member in ipairs(entry.people or {}) do
-            GameTooltip:AddDoubleLine(roleIcon(member.role) .. " " .. classColor(member.class) .. (member.name or "?") .. "|r" .. (member.level and (" " .. member.level) or ""),
-                member.proximity.text .. (member.source == "addon" and "" or " ~"), 1, 1, 1, 0.8, 0.8, 0.8)
+            if entry.big and member.source == "none" then
+                others = others + 1 -- a raid's rank and file: counted, not listed forty lines long
+            else
+                GameTooltip:AddDoubleLine(roleIcon(member.role) .. " " .. classColor(member.class) .. (member.name or "?") .. "|r" .. (member.level and (" " .. member.level) or ""),
+                    member.proximity.text .. (member.source == "addon" and "" or " ~"), 1, 1, 1, 0.8, 0.8, 0.8)
+            end
+        end
+        if others > 0 then
+            GameTooltip:AddLine(others .. " more, not looked up: a /who goes out for groups of up to five only", 0.6, 0.6, 0.6, true)
         end
         if entry.members > 1 then
             GameTooltip:AddLine("Together: " .. entry.proximity.text, 0.6, 0.6, 0.6, true)
@@ -261,8 +284,9 @@ local function refreshPicker()
         row.dungeon = dungeon
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", picker, "TOPLEFT", 6, y)
+        local size = ns.Dungeons:SizeWord(dungeon) -- "40-man" on a raid, nothing on a dungeon
         row.text:SetText((picked == dungeon and "|cffffd100> |r" or "") .. (dungeon.parentKey and "    " or "") .. ns.Dungeons:LevelColor(dungeon) .. ns.Dungeons:ShortName(dungeon) .. "|r  |cff999999" .. string.lower(dungeon.tag)
-            .. (dungeon.levels and (" " .. dungeon.levels) or "") .. "|r")
+            .. (dungeon.levels and (" " .. dungeon.levels) or "") .. (size ~= "" and (" " .. size) or "") .. "|r")
         local count = counts[dungeon.key] or 0
         for _, wing in ipairs(dungeon.wings or {}) do
             count = count + (counts[wing.key] or 0) -- heading for a wing is heading for the instance
@@ -299,7 +323,8 @@ function Panel:Refresh()
     note:SetText(peerCount > 0 and (peerCount .. " with the addon") or "")
     local y = -(PAD - 2) - 16
 
-    pickButton:SetText(dungeon and (ns.Dungeons:LevelColor(dungeon) .. dungeon.name .. "|r" .. (dungeon.levels and ("  |cff999999" .. dungeon.levels .. "|r") or "") .. "  |cff999999v|r")
+    pickButton:SetText(dungeon and (ns.Dungeons:LevelColor(dungeon) .. dungeon.name .. "|r" .. (dungeon.levels and ("  |cff999999" .. dungeon.levels .. "|r") or "")
+        .. (dungeon.raid and ("  |cff999999" .. ns.Dungeons:SizeWord(dungeon) .. "|r") or "") .. "  |cff999999v|r")
         or "|cffffd100pick a dungeon|r  |cff999999v|r")
     pickButton:ClearAllPoints()
     pickButton:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, y)
@@ -396,7 +421,7 @@ function Panel:Refresh()
                     -- a group, on two lines: the leader and the size, where most of it is; then its role symbols
                     -- (one per member, tanks first) and where the rest is
                     row.name:SetText("  " .. classColor(entry.class) .. entry.name .. "|r" .. (entry.level and (" |cff999999" .. entry.level .. "|r") or "")
-                        .. " |cffffd100+" .. (entry.members - 1) .. "|r" .. styleText(entry))
+                        .. " |cffffd100" .. string.sub(ns.LFG.SizeText(entry), 2) .. "|r" .. styleText(entry))
                     row.where:SetText((entry.proximity.short or entry.proximity.text) .. guess)
                     row.detail:SetText(roleText(entry) .. ((entry.proximity.rest and entry.proximity.rest ~= "") and ("  " .. entry.proximity.rest) or ""))
                 else
@@ -409,7 +434,7 @@ function Panel:Refresh()
             if #entries == 0 then
                 local row = listedRow()
                 row.listed, row.peer = nil, nil
-                row.name:SetText(ns.LFG.stats.results > 0 and ("  |cff777777no " .. (wantGroups and "groups" or "players") .. " for this dungeon|r")
+                row.name:SetText(ns.LFG.stats.results > 0 and ("  |cff777777no " .. (wantGroups and "groups" or "players") .. " for this " .. (dungeon.raid and "raid" or "dungeon") .. "|r")
                     or "  |cff777777no search yet - open the finder, or click Refresh|r")
                 row.where:SetText("")
                 row.detail:SetText("")

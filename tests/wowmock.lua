@@ -212,6 +212,15 @@ function Mock.install(options)
         Mock.printed[#Mock.printed + 1] = table.concat(parts, " ")
     end
     G.issecretvalue = function(value) return value == SECRET end
+    -- the client refuses to walk a secret (the saved file of 2026-12-14: "bad argument #1 to 'ipairs' (table
+    -- expected, got secret)"); plain Lua would walk the stand-in as an empty table and hide the mistake
+    Mock.realIpairs = Mock.realIpairs or ipairs
+    G.ipairs = function(list)
+        if list == SECRET then
+            error("bad argument #1 to 'ipairs' (table expected, got secret)", 2)
+        end
+        return Mock.realIpairs(list)
+    end
     G.geterrorhandler = function()
         return function(err)
             Mock.errors[#Mock.errors + 1] = tostring(err)
@@ -396,7 +405,9 @@ function Mock.install(options)
             [1006] = { fullName = "Scarlet Monastery - Armory", shortName = "SM Arm", categoryID = 2, mapID = 189, minLevel = 20, minLevelSuggestion = 36, maxLevelSuggestion = 44, maxNumPlayers = 5 },
             [1007] = { fullName = "Scarlet Monastery - Cathedral", shortName = "SM Cath", categoryID = 2, mapID = 189, minLevel = 20, minLevelSuggestion = 38, maxLevelSuggestion = 46, maxNumPlayers = 5 },
             [1008] = { fullName = "Lower Blackrock Spire", shortName = "LBRS", categoryID = 2, mapID = 229, minLevel = 44, minLevelSuggestion = 57, maxLevelSuggestion = 60, maxNumPlayers = 5 },
-            [1009] = { fullName = "Upper Blackrock Spire", shortName = "UBRS", categoryID = 2, mapID = 229, minLevel = 48, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 5 },
+            -- the upper Spire is sized for ten on this realm (the saved file of 2026-12-14: with raids left out, the
+            -- whole Spire came without any activity), listed among the dungeons all the same
+            [1009] = { fullName = "Upper Blackrock Spire", shortName = "UBRS", categoryID = 2, mapID = 229, minLevel = 48, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 10 },
             -- Forever's own: no required level at all, only the suggestion; one name the table spells differently
             [1201] = { fullName = "The Hall of Thanes", shortName = "HoT", categoryID = 2, mapID = 3001, minLevel = 0, minLevelSuggestion = 13, maxLevelSuggestion = 18, maxNumPlayers = 5 },
             [1202] = { fullName = "Alcaz Prison", shortName = "AP", categoryID = 2, mapID = 3003, minLevel = 0, minLevelSuggestion = 48, maxLevelSuggestion = 53, maxNumPlayers = 5 },
@@ -440,7 +451,8 @@ function Mock.install(options)
             for _, result in ipairs(state.lfg.results) do
                 if result.id == id then
                     local size = type(result.members) == "table" and (#result.members + 1) or result.members or 1
-                    return { searchResultID = id, leaderName = result.leader, activityIDs = { result.activity }, numMembers = size,
+                    -- result.secretActivities: the client holding the listing's activities back (a chat lockdown)
+                    return { searchResultID = id, leaderName = result.leader, activityIDs = result.secretActivities and SECRET or { result.activity }, numMembers = size,
                         isDelisted = result.delisted or false, age = 0, hasSelf = false, name = "", comment = "", generalPlaystyle = result.playstyle }
                 end
             end
